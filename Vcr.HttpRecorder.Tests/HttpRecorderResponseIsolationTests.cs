@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Vcr.HttpRecorder.Anonymizers;
+using Vcr.HttpRecorder.Matchers;
 using Vcr.HttpRecorder.Repositories;
 using Vcr.HttpRecorder.Repositories.HAR;
 using Xunit;
@@ -16,6 +17,54 @@ namespace Vcr.HttpRecorder.Tests
 {
     public class HttpRecorderResponseIsolationTests
     {
+        [Fact]
+        public async Task ItShouldReplayTheSameResponseAfterDisposingTheFirst()
+        {
+            const string Body = "recorded response";
+            var cassettePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.har");
+
+            try
+            {
+                using (var recordingClient = CreateClient(
+                           cassettePath,
+                           HttpRecorderMode.Record,
+                           CreateNoOpAnonymizer(),
+                           new StaticResponseHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
+                           {
+                               Content = new StringContent(Body),
+                           })))
+                using (var recordingResponse = await recordingClient.GetAsync("resource"))
+                {
+                    (await recordingResponse.Content.ReadAsStringAsync()).Should().Be(Body);
+                }
+
+                using var replayClient = new HttpClient(new HttpRecorderDelegatingHandler(
+                    cassettePath,
+                    HttpRecorderMode.Replay,
+                    matcher: RulesMatcher.MatchMultiple.ByHttpMethod().ByRequestUri())
+                {
+                    InnerHandler = new ThrowingHandler(),
+                })
+                {
+                    BaseAddress = new Uri("https://example.test/"),
+                };
+                using (var firstResponse = await replayClient.GetAsync("resource"))
+                {
+                    (await firstResponse.Content.ReadAsStringAsync()).Should().Be(Body);
+                }
+
+                using var secondResponse = await replayClient.GetAsync("resource");
+                (await secondResponse.Content.ReadAsStringAsync()).Should().Be(Body);
+            }
+            finally
+            {
+                if (File.Exists(cassettePath))
+                {
+                    File.Delete(cassettePath);
+                }
+            }
+        }
+
         [Fact]
         public async Task ItShouldPreserveLiveResponseBodyWhenRecordingAnonymizedBody()
         {
