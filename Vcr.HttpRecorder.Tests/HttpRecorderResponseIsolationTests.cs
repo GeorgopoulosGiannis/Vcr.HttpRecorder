@@ -33,8 +33,9 @@ namespace Vcr.HttpRecorder.Tests
                            {
                                Content = new StringContent(Body),
                            })))
-                using (var recordingResponse = await recordingClient.GetAsync("resource"))
                 {
+                    recordingClient.DefaultRequestHeaders.Add("X-Recorded-Request", "original");
+                    using var recordingResponse = await recordingClient.GetAsync("resource");
                     (await recordingResponse.Content.ReadAsStringAsync()).Should().Be(Body);
                 }
 
@@ -48,12 +49,21 @@ namespace Vcr.HttpRecorder.Tests
                 {
                     BaseAddress = new Uri("https://example.test/"),
                 };
+                HttpResponseMessage firstResponseReference;
                 using (var firstResponse = await replayClient.GetAsync("resource"))
                 {
+                    firstResponseReference = firstResponse;
                     (await firstResponse.Content.ReadAsStringAsync()).Should().Be(Body);
+                    firstResponse.RequestMessage.Headers.Remove("X-Recorded-Request");
+                    firstResponse.Headers.TryAddWithoutValidation("X-Replay-Mutation", "first");
                 }
 
                 using var secondResponse = await replayClient.GetAsync("resource");
+                secondResponse.Should().NotBeSameAs(firstResponseReference);
+                secondResponse.RequestMessage.Should().NotBeSameAs(firstResponseReference.RequestMessage);
+                secondResponse.RequestMessage.Headers.GetValues("X-Recorded-Request")
+                    .Should().ContainSingle().Which.Should().Be("original");
+                secondResponse.Headers.Contains("X-Replay-Mutation").Should().BeFalse();
                 (await secondResponse.Content.ReadAsStringAsync()).Should().Be(Body);
             }
             finally

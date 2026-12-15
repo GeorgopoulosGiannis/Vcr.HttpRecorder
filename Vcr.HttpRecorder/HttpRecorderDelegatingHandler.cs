@@ -125,7 +125,7 @@ namespace Vcr.HttpRecorder
                             $"Unable to find a matching interaction for request {request.Method} {request.RequestUri}.");
                     }
 
-                    return await PostProcessResponse(interactionMessage.Response);
+                    return (await CloneInteractionMessage(interactionMessage, null)).Response;
                 }
 
                 var start = DateTimeOffset.Now;
@@ -201,7 +201,7 @@ namespace Vcr.HttpRecorder
         }
 
         /// <summary>
-        /// Creates an independent interaction message for anonymization and storage.
+        /// Creates an independent interaction message for replay or anonymization and storage.
         /// </summary>
         /// <param name="message">The live interaction message.</param>
         /// <param name="fallbackRequest">The request to use when the response does not reference one.</param>
